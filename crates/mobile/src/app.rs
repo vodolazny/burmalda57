@@ -57,6 +57,8 @@ pub fn refresh_theme() {
         let ui = APP_WEAK.lock().unwrap().as_ref().and_then(|w| w.upgrade());
         if let (Some(app), Some(ui)) = (APP.get(), ui) {
             app.platform.apply_theme(&ui);
+            let theme = ui.global::<Theme>();
+            theme.invoke_scheme_changed(theme.get_dark());
         }
     });
 }
@@ -94,8 +96,8 @@ pub fn run_app(
     ui.global::<Validate>()
         .on_invalid(|s| !is_valid_time(s.as_str()));
 
-    platform.apply_theme(&ui);
     init_appearance(&ui, &storage_path);
+    platform.apply_theme(&ui);
     let theme = ui.global::<Theme>();
     theme.invoke_scheme_changed(theme.get_dark());
     platform.sync_safe_area(ui.as_weak());

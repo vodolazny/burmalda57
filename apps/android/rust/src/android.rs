@@ -1,11 +1,13 @@
 // Тонкий JNI-слой Android: всё, что требует Java/Android API.
 // Бизнес-логика и UI живут в burmalda57-mobile; здесь только вызовы Kotlin.
 
+use std::cell::OnceCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use jni::objects::{GlobalRef, JClass, JObject, JValue};
 use jni::{JNIEnv, JavaVM};
+use slint::android::AndroidApp;
 
 // Воркер WorkManager может поднять процесс без NativeActivity:
 // запоминаем VM и applicationContext из doWork().
@@ -14,7 +16,13 @@ static APP_CTX: OnceLock<GlobalRef> = OnceLock::new();
 // android_main выставил флаг после slint::android::init: ndk_context готов.
 static UI_READY: AtomicBool = AtomicBool::new(false);
 
-pub(crate) fn mark_ui_ready() {
+thread_local! {
+    // Each NativeActivity has its own Slint thread and owns a separate AndroidApp.
+    static UI_ACTIVITY: OnceCell<AndroidApp> = const { OnceCell::new() };
+}
+
+pub(crate) fn mark_ui_ready(app: AndroidApp) {
+    UI_ACTIVITY.with(|activity| activity.set(app).expect("UI activity already registered"));
     UI_READY.store(true, Ordering::SeqCst);
 }
 
@@ -57,12 +65,12 @@ where
     F: FnOnce(&mut JNIEnv, &JObject) -> Result<R, jni::errors::Error>,
 {
     if UI_READY.load(Ordering::SeqCst) {
-        // UI-процесс: Activity из ndk_context (нужна, например, для разрешений).
+        // android-activity 0.6.1 registers the Application context here.
         let ctx = ndk_context::android_context();
         let vm = unsafe { JavaVM::from_raw(ctx.vm().cast())? };
         let mut env = vm.attach_current_thread()?;
-        let activity = unsafe { JObject::from_raw(ctx.context().cast()) };
-        let result = f(&mut env, &activity);
+        let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+        let result = f(&mut env, &context);
         clear_exception(&mut env);
         result
     } else if let (Some(vm), Some(global)) = (JVM.get(), APP_CTX.get()) {
@@ -103,15 +111,21 @@ where
 // ============================================================
 //  Экраны и системные действия
 // ============================================================
-pub(crate) fn update_system_bars(dark: bool, background: u32) -> Result<(), jni::errors::Error> {
-    with_env(|env, activity| {
-        env.call_method(
-            activity,
-            "updateSystemBars",
-            "(ZI)V",
-            &[JValue::Bool(dark.into()), JValue::Int(background as i32)],
-        )?;
-        Ok(())
+pub(crate) fn update_system_bars(dark: bool) -> Result<(), jni::errors::Error> {
+    UI_ACTIVITY.with(|activity| {
+        let app = activity.get().ok_or(jni::errors::Error::NullPtr("MainActivity"))?;
+        let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast())? };
+        let mut env = vm.attach_current_thread()?;
+        let raw_activity = app.activity_as_ptr() as jni::sys::jobject;
+        // SAFETY: AndroidApp owns this global reference. Borrow the transparent
+        // JObject wrapper only for this JNI call, while AndroidApp is still alive.
+        let activity = unsafe { &*std::ptr::from_ref(&raw_activity).cast::<JObject<'static>>() };
+        let result = env.with_local_frame(4, |env| {
+            env.call_method(activity, "updateSystemBars", "(Z)V", &[JValue::Bool(dark.into())])?;
+            Ok(())
+        });
+        clear_exception(&mut env);
+        result
     })
 }
 
