@@ -3,6 +3,11 @@
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
 use rand::RngCore;
+use slint::winit_030::winit::{
+    event::WindowEvent,
+    platform::ios::{StatusBarStyle, WindowExtIOS},
+};
+use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::ComponentHandle;
 
 use burmalda57_mobile::Platform;
@@ -67,6 +72,23 @@ impl Platform for IosPlatform {
         theme.set_system_dark(crate::ios::is_dark());
         theme.set_tracking(0.3);
         theme.set_nav_height(64.0);
+
+        let weak = ui.as_weak();
+        theme.on_scheme_changed(move |dark| {
+            if let Some(ui) = weak.upgrade() {
+                set_status_bar_style(ui.window(), dark);
+            }
+        });
+
+        let weak = ui.as_weak();
+        ui.window().on_winit_window_event(move |window, event| {
+            if let WindowEvent::Focused(true) = event {
+                if let Some(ui) = weak.upgrade() {
+                    set_status_bar_style(window, ui.global::<Theme>().get_dark());
+                }
+            }
+            EventResult::Propagate
+        });
     }
 
     fn sync_safe_area(&self, ui: slint::Weak<AppWindow>) {
@@ -93,6 +115,15 @@ impl Platform for IosPlatform {
     fn app_version(&self) -> &'static str {
         env!("CARGO_PKG_VERSION")
     }
+}
+
+fn set_status_bar_style(window: &slint::Window, dark: bool) {
+    let style = if dark {
+        StatusBarStyle::LightContent
+    } else {
+        StatusBarStyle::DarkContent
+    };
+    let _ = window.with_winit_window(|window| window.set_preferred_status_bar_style(style));
 }
 
 /// `Ok(None)` — записи нет. `Err` — временный сбой Keychain.

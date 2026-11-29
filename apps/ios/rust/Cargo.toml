@@ -43,6 +43,7 @@ slint = { version = "=1.18.1", default-features = false, features = [
     "compat-1-2",
     "backend-winit",
     "renderer-skia",
+    "unstable-winit-030",
 ] }
 
 [build-dependencies]

@@ -12,5 +12,5 @@
 }
 -keep class android.app.NativeActivity { *; }
 -keepclassmembers class ru.burmalda.journal.MainActivity {
-    public void updateSystemBars(boolean);
+    public void updateSystemBars(boolean, int);
 }
