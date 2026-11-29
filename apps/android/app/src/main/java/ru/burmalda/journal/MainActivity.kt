@@ -14,49 +14,62 @@ class MainActivity : NativeActivity() {
 
     private var backPressedTime: Long = 0
     private var darkTheme: Boolean? = null
-    private var statusBarBackground: Int = Color.WHITE
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureSystemBars()
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         if (darkTheme == null) {
-            updateSystemBars(systemDark, Color.WHITE)
+            updateSystemBars(systemDark)
         }
     }
 
     // Called from Slint's thread through JNI; Window must be updated on Android's UI thread.
-    fun updateSystemBars(dark: Boolean, background: Int) {
+    fun updateSystemBars(dark: Boolean) {
         runOnUiThread {
             darkTheme = dark
-            statusBarBackground = background
             applySystemBarAppearance()
-            // Reapply after NativeActivity attaches/configures its decor, using the latest theme.
-            window.decorView.post {
-                if (!isFinishing && !isDestroyed) applySystemBarAppearance()
-            }
         }
     }
 
     @Suppress("DEPRECATION")
-    private fun applySystemBarAppearance() {
-        val dark = darkTheme ?: return
-        // Legacy translucent flags prevent light status bar icons on older Android versions.
+    private fun configureSystemBars() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or
             WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-        // Give dark icons a light surface even when NativeActivity does not draw behind the bar.
-        window.statusBarColor = if (dark) Color.TRANSPARENT else statusBarBackground
+        // Slint draws the background behind the bar. Keep Android's contrast scrim off.
+        window.statusBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // SystemUI takes the icon appearance from the window overlapping the status bar.
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        }
+    }
+
+    private fun applySystemBarAppearance() {
+        val dark = darkTheme ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                 WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else lightBars, lightBars)
+            window.decorView.windowInsetsController?.setSystemBarsAppearance(
+                if (dark) 0 else lightBars, lightBars
+            )
         } else {
             WindowInsetsControllerCompat(window, window.decorView).apply {
                 isAppearanceLightStatusBars = !dark
                 isAppearanceLightNavigationBars = !dark
             }
         }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        applySystemBarAppearance()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

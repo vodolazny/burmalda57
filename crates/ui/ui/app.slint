@@ -66,7 +66,7 @@ export component AppWindow inherits Window {
     in property <string> chart-line-path;
     in property <bool> chart-has-data;
     in property <bool> chart-loading;
-    in property <length> top-inset: 28px;
+    in property <length> top-inset: max(28px, root.safe-area-insets.top);
     in property <length> bottom-inset: 0px;
     // Данные для родителей
     in property <bool> is-parent: false;
@@ -134,6 +134,8 @@ export component AppWindow inherits Window {
     if root.logged-in : VerticalLayout {
         spacing: 0px;
         padding-top: root.top-inset;
+        padding-left: root.safe-area-insets.left;
+        padding-right: root.safe-area-insets.right;
         if root.update-available && !root.update-dismissed : Rectangle {
             height: 56px;
             background: Theme.secondary-container;

@@ -103,14 +103,9 @@ where
 // ============================================================
 //  Экраны и системные действия
 // ============================================================
-pub(crate) fn update_system_bars(dark: bool, background: u32) -> Result<(), jni::errors::Error> {
+pub(crate) fn update_system_bars(dark: bool) -> Result<(), jni::errors::Error> {
     with_env(|env, activity| {
-        env.call_method(
-            activity,
-            "updateSystemBars",
-            "(ZI)V",
-            &[JValue::Bool(dark.into()), JValue::Int(background as i32)],
-        )?;
+        env.call_method(activity, "updateSystemBars", "(Z)V", &[JValue::Bool(dark.into())])?;
         Ok(())
     })
 }

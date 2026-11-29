@@ -84,12 +84,7 @@ pub(crate) fn apply_system_theme(ui: &AppWindow) {
 
     let theme = ui.global::<Theme>();
     theme.set_system_dark(dark);
-    let weak = ui.as_weak();
-    theme.on_scheme_changed(move |dark| {
-        if let Some(ui) = weak.upgrade() {
-            update_system_bars(dark, ui.global::<Theme>().get_background());
-        }
-    });
+    theme.on_scheme_changed(update_system_bars);
 
     if sdk_int >= 31 {
         theme.set_system_light_palette(read_system_palette(
@@ -114,11 +109,11 @@ pub(crate) fn apply_system_theme(ui: &AppWindow) {
         }
     }
     clear_exception(&mut env);
-    update_system_bars(theme.get_dark(), theme.get_background());
+    update_system_bars(theme.get_dark());
 }
 
-fn update_system_bars(dark: bool, background: slint::Color) {
-    if let Err(e) = crate::android::update_system_bars(dark, background.as_argb_encoded()) {
+fn update_system_bars(dark: bool) {
+    if let Err(e) = crate::android::update_system_bars(dark) {
         log::warn!("Unable to update system bar appearance: {e}");
     }
 }
