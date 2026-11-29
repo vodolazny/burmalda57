@@ -80,8 +80,8 @@ fn android_main(app: slint::android::AndroidApp) {
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
 
-    slint::android::init(app).expect("Не удалось инициализировать Slint Android backend");
-    android::mark_ui_ready();
+    slint::android::init(app.clone()).expect("Не удалось инициализировать Slint Android backend");
+    android::mark_ui_ready(app);
 
     let platform: Arc<dyn Platform> = Arc::new(platform::AndroidPlatform);
     burmalda57_mobile::run_app(platform, storage_path).expect("Ошибка цикла событий");
