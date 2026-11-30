@@ -60,8 +60,10 @@ export component AppWindow inherits Window {
     in property <int> grade-mode;
     in property <bool> grades-loading;
     in property <string> grades-error;
+    in property <string> grades-stale;
     in property <bool> finals-loading;
     in property <string> finals-error;
+    in property <string> finals-stale;
     // График успеваемости за год
     in property <[ChartPoint]> chart-points;
     in property <[ChartDivider]> chart-dividers;
@@ -87,6 +89,7 @@ export component AppWindow inherits Window {
     callback refresh-day();
     callback grade-select(int);
     callback grade-mode-select(int);
+    callback grade-refresh(int);
     callback grade-open-chart(string);
     callback pick-date(int, int, int);   // год, месяц, день
     callback add-event(string, string, string);
@@ -249,8 +252,10 @@ export component AppWindow inherits Window {
                 mode: root.grade-mode;
                 loading: root.grades-loading;
                 error: root.grades-error;
+                stale: root.grades-stale;
                 finals-loading: root.finals-loading;
                 finals-error: root.finals-error;
+                finals-stale: root.finals-stale;
                 chart-points: root.chart-points;
                 chart-dividers: root.chart-dividers;
                 chart-line-path: root.chart-line-path;
@@ -258,6 +263,7 @@ export component AppWindow inherits Window {
                 chart-loading: root.chart-loading;
                 select(i) => { root.grade-select(i); }
                 select-mode(i) => { root.grade-mode-select(i); }
+                refresh(i) => { root.grade-refresh(i); }
                 open-chart(s) => { root.grade-open-chart(s); }
             }
             if root.tab == 2 : ProfileView {

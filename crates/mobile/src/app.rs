@@ -183,6 +183,17 @@ fn wire_callbacks(ui: &AppWindow, app: &Arc<App>) {
         apply_finals_action(&a, action);
     });
     let a = app.clone();
+    ui.on_grade_refresh(move |mode| {
+        let mut core = a.core.lock().unwrap();
+        if mode == 1 {
+            let action = core.load_finals(true);
+            apply_finals_action(&a, action);
+        } else {
+            let action = core.retry_marks();
+            apply_marks_action(&a, action);
+        }
+    });
+    let a = app.clone();
     ui.on_grade_open_chart(move |subject| open_chart(&a, subject.to_string()));
 
     let a = app.clone();

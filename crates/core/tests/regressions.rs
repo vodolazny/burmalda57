@@ -292,10 +292,12 @@ fn grades_show_refresh_errors_while_preserving_cached_models() {
     };
     assert_eq!(update.subjects.unwrap()[0].subject, "Algebra");
     assert_eq!(update.error, Some(FetchError::Offline.message()));
+    assert!(update.stale.unwrap().starts_with("Данные от "));
     let update = restarted
         .complete_marks(&fetch, Err(TransportError::Timeout))
         .unwrap();
     assert_eq!(update.error, Some(FetchError::Timeout.message()));
+    assert!(update.stale.unwrap().starts_with("Данные от "));
     assert_eq!(update.loading, Some(false));
     assert!(update.subjects.is_none());
 
@@ -308,8 +310,59 @@ fn grades_show_refresh_errors_while_preserving_cached_models() {
         .complete_finals(&fetch, Err(TransportError::Offline))
         .unwrap();
     assert_eq!(update.error, Some(FetchError::Offline.message()));
+    assert!(update.stale.unwrap().starts_with("Данные от "));
     assert_eq!(update.loading, Some(false));
     assert!(update.subjects.is_none());
+}
+
+#[test]
+fn cached_grade_timestamps_follow_the_selected_quarter_and_keep_legacy_grades_readable() {
+    let (mut core, store) = setup();
+    let stamp = 1_700_000_000;
+    let quarters = serde_json::json!([
+        ["2026-09-01..2026-10-31", {"raw": GRADES, "fetched_at": stamp}],
+        ["2026-11-01..2026-12-31", GRADES]
+    ]);
+    store
+        .save(
+            "test",
+            FILE_GRADES_CACHE,
+            CONTEXT_GRADES,
+            &quarters.to_string(),
+        )
+        .unwrap();
+    store
+        .save("test", FILE_FINALS_CACHE, CONTEXT_FINALS, FINALS)
+        .unwrap();
+    let periods = r#"{"success":true,"data":[
+        {"NAME":"1","BEGIN_DATE":"01.09.2026","DATE_TO":"31.10.2026"},
+        {"NAME":"2","BEGIN_DATE":"01.11.2026","DATE_TO":"31.12.2026"}
+    ]}"#;
+    let MarksAction::FetchPeriods { gen, .. } = core.init_marks().unwrap() else {
+        panic!()
+    };
+    core.complete_periods(gen, ok(periods)).unwrap();
+
+    let MarksAction::FetchMarks { update, .. } = core.select_period(0).unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        update.stale,
+        Some(burmalda57_core::diary::stale_hint(Some(stamp)))
+    );
+    let MarksAction::FetchMarks { update, fetch } = core.select_period(1).unwrap() else {
+        panic!()
+    };
+    assert_eq!(update.subjects.unwrap()[0].subject, "Algebra");
+    assert_eq!(update.stale.as_deref(), Some(""));
+    let failed = core
+        .complete_marks(&fetch, Err(TransportError::Offline))
+        .unwrap();
+    assert_eq!(failed.stale.as_deref(), Some(""));
+
+    let finals = core.init_finals().unwrap();
+    assert_eq!(finals.subjects.unwrap()[0].subject, "Algebra");
+    assert_eq!(finals.stale.as_deref(), Some(""));
 }
 
 #[test]
@@ -326,6 +379,53 @@ fn switching_children_drops_finals_without_reusing_the_other_childs_cache() {
         panic!()
     };
     assert!(!fetch.had_cache);
+}
+
+#[test]
+fn retry_fetches_the_visible_quarter_even_when_it_was_already_loaded() {
+    let (mut core, _) = setup();
+    let periods = r#"{"success":true,"data":[
+        {"NAME":"1","BEGIN_DATE":"01.09.2026","DATE_TO":"31.10.2026"},
+        {"NAME":"2","BEGIN_DATE":"01.11.2026","DATE_TO":"31.12.2026"}
+    ]}"#;
+    let MarksAction::FetchPeriods { gen, .. } = core.init_marks().unwrap() else {
+        panic!()
+    };
+    core.complete_periods(gen, ok(periods)).unwrap();
+    let selected = 1 - marks::current_period_index(core.periods()) as i32;
+    let MarksAction::FetchMarks { fetch, .. } = core.select_period(selected).unwrap() else {
+        panic!()
+    };
+    core.complete_marks(&fetch, ok(GRADES)).unwrap();
+
+    let MarksAction::FetchMarks {
+        update,
+        fetch: retry,
+    } = core.retry_marks().unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(retry.range, fetch.range);
+    assert_eq!(update.subjects.unwrap()[0].subject, "Algebra");
+    core.complete_marks(&retry, ok(GRADES)).unwrap();
+
+    let MarksAction::FetchPeriods { gen, .. } = core.init_marks().unwrap() else {
+        panic!()
+    };
+    core.complete_periods(gen, Err(TransportError::Offline))
+        .unwrap();
+    let MarksAction::FetchPeriods { gen, .. } = core.retry_marks().unwrap() else {
+        panic!()
+    };
+    let MarksAction::FetchMarks {
+        update,
+        fetch: retry,
+    } = core.complete_periods(gen, ok(periods)).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(update.selected, Some(selected));
+    assert_eq!(retry.range, fetch.range);
 }
 
 #[test]
