@@ -23,7 +23,7 @@ android {
         applicationId 'ru.burmalda.journal'
         minSdk 26
         targetSdk 34
-        versionCode 14
+        versionCode 15
         versionName '1.8.5'
         manifestPlaceholders = [appLabel: 'Бурмалда57']
         ndk {
