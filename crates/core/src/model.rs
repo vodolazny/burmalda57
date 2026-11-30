@@ -123,7 +123,7 @@ pub struct DiaryView {
     pub lessons: Vec<LessonView>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct RecentGradeView {
     pub subject: String,
     pub mark: String,

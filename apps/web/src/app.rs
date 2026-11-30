@@ -662,6 +662,9 @@ fn apply_finals_action(app: &Arc<WebApp>, action: Option<FinalsAction>) {
 // ============================================================
 fn refresh_recent(app: &Arc<WebApp>) {
     let mut core = app.core.lock().unwrap();
+    if let Some(grades) = core.cached_recent_grades() {
+        ui_bridge::apply_recent(grades);
+    }
     let action = core.recent_diary_start();
     apply_recent_action(app, action);
 }

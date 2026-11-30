@@ -6,6 +6,39 @@ import { SubjectCard, SubjectFinalsCard } from "../components/cards.slint";
 import { ChartSheet } from "chart_sheet.slint";
 import { SimulatorSheet } from "simulator_sheet.slint";
 
+export component GradeErrorBanner inherits Rectangle {
+    in property <string> message;
+    min-height: 48px;
+    background: Theme.error-container;
+
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            Path {
+                width: 20px; height: 20px;
+                viewbox-width: 24; viewbox-height: 24;
+                commands: "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z";
+                fill: Theme.on-error-container;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.message;
+            letter-spacing: Theme.tracking;
+            font-size: 13px;
+            font-weight: 500;
+            color: Theme.on-error-container;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
 export component GradesView inherits Rectangle {
     in property <[string]> periods;
     in property <int> selected;
@@ -14,6 +47,8 @@ export component GradesView inherits Rectangle {
     in property <int> mode;          // 0 — текущая, 1 — годовая
     in property <bool> loading;
     in property <string> error;
+    in property <bool> finals-loading;
+    in property <string> finals-error;
     callback select(int);
     callback select-mode(int);
     background: Theme.background;
@@ -22,6 +57,7 @@ export component GradesView inherits Rectangle {
     // через select-mode() для ленивой загрузки годовых. Инициализируется из
     // входного mode; после первого тапа управление берёт UI.
     property <int> active-mode: root.mode;
+    property <string> active-error: root.active-mode == 0 ? root.error : root.finals-error;
     changed mode => { root.active-mode = root.mode; }
 
     // Симулятор оценок
@@ -61,6 +97,10 @@ export component GradesView inherits Rectangle {
                 selected: root.active-mode == 1;
                 clicked => { root.active-mode = 1; root.select-mode(1); }
             }
+        }
+
+        if root.active-error != "" : GradeErrorBanner {
+            message: root.active-error;
         }
 
         // ================= ТЕКУЩАЯ =================
@@ -130,7 +170,7 @@ export component GradesView inherits Rectangle {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                 }
-                if !root.loading && root.subjects.length == 0 : VerticalLayout {
+                if !root.loading && root.error == "" && root.subjects.length == 0 : VerticalLayout {
                     alignment: center;
                     spacing: 12px;
                     HorizontalLayout {
@@ -138,15 +178,13 @@ export component GradesView inherits Rectangle {
                         Path {
                             width: 52px; height: 52px;
                             viewbox-width: 24; viewbox-height: 24;
-                            commands: root.error != ""
-                                ? "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"
-                                : "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-5h2v5zm4 0h-2v-8h2v8zm4 0h-2v-3h2v3z";
-                            fill: root.error != "" ? Theme.error : Theme.on-surface-variant.transparentize(0.3);
+                            commands: "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-5h2v5zm4 0h-2v-8h2v8zm4 0h-2v-3h2v3z";
+                            fill: Theme.on-surface-variant.transparentize(0.3);
                         }
                     }
                     Text {
                         letter-spacing: Theme.tracking;
-                        text: root.error != "" ? root.error : "За эту четверть оценок нет";
+                        text: "За эту четверть оценок нет";
                         font-size: 14px; font-weight: 500;
                         color: Theme.on-surface-variant;
                         horizontal-alignment: center; wrap: word-wrap;
@@ -174,12 +212,12 @@ export component GradesView inherits Rectangle {
                     }
                 }
             }
-            if root.loading && root.finals.length == 0 : Md3LoadingIndicator {
+            if root.finals-loading && root.finals.length == 0 : Md3LoadingIndicator {
                 width: 46px; height: 46px;
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
             }
-            if !root.loading && root.finals.length == 0 : VerticalLayout {
+            if !root.finals-loading && root.finals-error == "" && root.finals.length == 0 : VerticalLayout {
                 alignment: center;
                 spacing: 12px;
                 HorizontalLayout {
@@ -187,15 +225,13 @@ export component GradesView inherits Rectangle {
                     Path {
                         width: 52px; height: 52px;
                         viewbox-width: 24; viewbox-height: 24;
-                        commands: root.error != ""
-                            ? "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"
-                            : "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-5h2v5zm4 0h-2v-8h2v8zm4 0h-2v-3h2v3z";
-                        fill: root.error != "" ? Theme.error : Theme.on-surface-variant.transparentize(0.3);
+                        commands: "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-5h2v5zm4 0h-2v-8h2v8zm4 0h-2v-3h2v3z";
+                        fill: Theme.on-surface-variant.transparentize(0.3);
                     }
                 }
                 Text {
                     letter-spacing: Theme.tracking;
-                    text: root.error != "" ? root.error : "Итоговых оценок пока нет";
+                    text: "Итоговых оценок пока нет";
                     font-size: 14px; font-weight: 500;
                     color: Theme.on-surface-variant;
                     horizontal-alignment: center; wrap: word-wrap;
