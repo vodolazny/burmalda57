@@ -244,6 +244,7 @@ pub(crate) fn apply_marks(update: MarksUpdate) {
         subjects,
         loading,
         error,
+        stale,
     } = update;
     post(move |ui| {
         if let Some(periods) = periods {
@@ -282,6 +283,9 @@ pub(crate) fn apply_marks(update: MarksUpdate) {
         if let Some(e) = error {
             ui.set_grades_error(e.into());
         }
+        if let Some(s) = stale {
+            ui.set_grades_stale(s.into());
+        }
     });
 }
 
@@ -290,6 +294,7 @@ pub(crate) fn apply_finals(update: FinalsUpdate) {
         subjects,
         loading,
         error,
+        stale,
     } = update;
     post(move |ui| {
         if let Some(subjects) = subjects {
@@ -300,6 +305,9 @@ pub(crate) fn apply_finals(update: FinalsUpdate) {
         }
         if let Some(e) = error {
             ui.set_finals_error(e.into());
+        }
+        if let Some(s) = stale {
+            ui.set_finals_stale(s.into());
         }
     });
 }
@@ -418,6 +426,8 @@ fn clear_learning_views(ui: &AppWindow) {
     ui.set_net_stale("".into());
     ui.set_grades_error("".into());
     ui.set_finals_error("".into());
+    ui.set_grades_stale("".into());
+    ui.set_finals_stale("".into());
     ui.set_login_error("".into());
     ui.set_child_select_open(false);
     ui.set_child_select_is_login(false);

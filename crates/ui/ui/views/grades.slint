@@ -8,6 +8,7 @@ import { SimulatorSheet } from "simulator_sheet.slint";
 
 export component GradeErrorBanner inherits Rectangle {
     in property <string> message;
+    in property <string> stale;
     min-height: 48px;
     background: Theme.error-container;
 
@@ -26,15 +27,25 @@ export component GradeErrorBanner inherits Rectangle {
                 fill: Theme.on-error-container;
             }
         }
-        Text {
+        VerticalLayout {
             horizontal-stretch: 1;
-            text: root.message;
-            letter-spacing: Theme.tracking;
-            font-size: 13px;
-            font-weight: 500;
-            color: Theme.on-error-container;
-            vertical-alignment: center;
-            wrap: word-wrap;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.message;
+                letter-spacing: Theme.tracking;
+                font-size: 13px;
+                font-weight: 500;
+                color: Theme.on-error-container;
+                wrap: word-wrap;
+            }
+            if root.stale != "" : Text {
+                text: root.stale;
+                letter-spacing: Theme.tracking;
+                font-size: 11px;
+                color: Theme.on-error-container.transparentize(0.25);
+                wrap: word-wrap;
+            }
         }
     }
 }
@@ -47,8 +58,10 @@ export component GradesView inherits Rectangle {
     in property <int> mode;          // 0 — текущая, 1 — годовая
     in property <bool> loading;
     in property <string> error;
+    in property <string> stale;
     in property <bool> finals-loading;
     in property <string> finals-error;
+    in property <string> finals-stale;
     callback select(int);
     callback select-mode(int);
     background: Theme.background;
@@ -57,7 +70,6 @@ export component GradesView inherits Rectangle {
     // через select-mode() для ленивой загрузки годовых. Инициализируется из
     // входного mode; после первого тапа управление берёт UI.
     property <int> active-mode: root.mode;
-    property <string> active-error: root.active-mode == 0 ? root.error : root.finals-error;
     changed mode => { root.active-mode = root.mode; }
 
     // Симулятор оценок
@@ -99,16 +111,12 @@ export component GradesView inherits Rectangle {
             }
         }
 
-        if root.active-error != "" : GradeErrorBanner {
-            message: root.active-error;
-        }
-
         // ================= ТЕКУЩАЯ =================
         if root.active-mode == 0 : VerticalLayout {
             vertical-stretch: 1;
 
             // Чипсы четвертей (горизонтальный скролл)
-            Rectangle {
+            if root.periods.length > 0 : Rectangle {
                 height: 58px;
                 clip: true;
                 Flickable {
@@ -129,6 +137,11 @@ export component GradesView inherits Rectangle {
                         }
                     }
                 }
+            }
+
+            if root.error != "" : GradeErrorBanner {
+                message: root.error;
+                stale: root.stale;
             }
 
             // Список предметов
@@ -194,6 +207,10 @@ export component GradesView inherits Rectangle {
         }
 
         // ================= ГОДОВАЯ =================
+        if root.active-mode == 1 && root.finals-error != "" : GradeErrorBanner {
+            message: root.finals-error;
+            stale: root.finals-stale;
+        }
         if root.active-mode == 1 : Rectangle {
             vertical-stretch: 1;
             Flickable {

@@ -2956,8 +2956,10 @@ component GradesView inherits Rectangle {
     in property <int> mode;          // 0 — текущая, 1 — годовая
     in property <bool> loading;
     in property <string> error;
+    in property <string> stale;
     in property <bool> finals-loading;
     in property <string> finals-error;
+    in property <string> finals-stale;
     callback select(int);
     callback select-mode(int);
     background: Theme.background;
@@ -2966,7 +2968,6 @@ component GradesView inherits Rectangle {
     // через select-mode() для ленивой загрузки годовых. Инициализируется из
     // входного mode; после первого тапа управление берёт UI.
     property <int> active-mode: root.mode;
-    property <string> active-error: root.active-mode == 0 ? root.error : root.finals-error;
     changed mode => { root.active-mode = root.mode; }
 
     // --- Выбранный предмет (List-Detail) ---
@@ -3066,16 +3067,12 @@ component GradesView inherits Rectangle {
             }
         }
 
-        if root.active-error != "" : GradeErrorBanner {
-            message: root.active-error;
-        }
-
         // ================= ТЕКУЩАЯ (List-Detail) =================
         if root.active-mode == 0 : VerticalLayout {
             vertical-stretch: 1;
 
             // Чипсы четвертей (фильтры периода)
-            Rectangle {
+            if root.periods.length > 0 : Rectangle {
                 height: 54px;
                 clip: true;
                 Flickable {
@@ -3096,6 +3093,11 @@ component GradesView inherits Rectangle {
                         }
                     }
                 }
+            }
+
+            if root.error != "" : GradeErrorBanner {
+                message: root.error;
+                stale: root.stale;
             }
 
             // Список предметов (слева) + панель аналитики (справа)
@@ -3360,6 +3362,10 @@ component GradesView inherits Rectangle {
         }
 
         // ================= ГОДОВАЯ (компактная таблица M3 Data Table) =================
+        if root.active-mode == 1 && root.finals-error != "" : GradeErrorBanner {
+            message: root.finals-error;
+            stale: root.finals-stale;
+        }
         if root.active-mode == 1 : Rectangle {
             vertical-stretch: 1;
             clip: true;
@@ -4095,8 +4101,10 @@ export component AppWindow inherits Window {
     in property <int> grade-mode;
     in property <bool> grades-loading;
     in property <string> grades-error;
+    in property <string> grades-stale;
     in property <bool> finals-loading;
     in property <string> finals-error;
+    in property <string> finals-stale;
     // График успеваемости за год
     in property <[ChartPoint]> chart-points;
     in property <[ChartDivider]> chart-dividers;
@@ -4474,8 +4482,10 @@ export component AppWindow inherits Window {
                 mode: root.grade-mode;
                 loading: root.grades-loading;
                 error: root.grades-error;
+                stale: root.grades-stale;
                 finals-loading: root.finals-loading;
                 finals-error: root.finals-error;
+                finals-stale: root.finals-stale;
                 chart-points: root.chart-points;
                 chart-dividers: root.chart-dividers;
                 chart-line-path: root.chart-line-path;
@@ -4541,6 +4551,7 @@ export component AppWindow inherits Window {
                 periods: root.grade-periods; selected: root.grade-selected; subjects: root.mobile-grade-subjects;
                 finals: root.grade-finals; mode: root.grade-mode; loading: root.grades-loading; error: root.grades-error;
                 finals-loading: root.finals-loading; finals-error: root.finals-error;
+                stale: root.grades-stale; finals-stale: root.finals-stale;
                 chart-points: root.chart-points; chart-dividers: root.chart-dividers; chart-line-path: root.chart-line-path;
                 chart-has-data: root.chart-has-data; chart-loading: root.chart-loading;
                 select(i) => { root.grade-select(i); } select-mode(i) => { root.grade-mode-select(i); }
