@@ -1,7 +1,7 @@
 use burmalda57_core::{
-    crypto::*, marks, CacheFormat, Core, DiaryAction, DiaryFetch, FinalsAction, HttpResponse,
-    HttpResult, MarksAction, MarksFetch, RecentAction, RecentDiaryAction, SecureStore,
-    TransportError, UserSession,
+    crypto::*, marks, CacheFormat, Core, DiaryAction, DiaryFetch, FetchError, FinalsAction,
+    HttpResponse, HttpResult, MarksAction, MarksFetch, RecentAction, RecentDiaryAction,
+    SecureStore, TransportError, UserSession,
 };
 use std::{
     collections::HashMap,
@@ -203,6 +203,113 @@ fn old_finals_and_recent_grades_are_rejected_after_logout() {
     assert!(core.complete_finals(&finals, ok(FINALS)).is_none());
     assert!(core.complete_recent_grades(&recent, ok(GRADES)).is_none());
     assert!(!store.0.lock().unwrap().contains_key(FILE_FINALS_CACHE));
+    assert!(!store.0.lock().unwrap().contains_key(FILE_RECENT_GRADES));
+}
+
+#[test]
+fn recent_grades_survive_offline_restart_and_are_cleared_on_child_switch() {
+    let (mut core, store) = setup();
+    core.save_session(&session("a")).unwrap();
+    let RecentAction::Fetch(fetch) = core.recent_grades_start().unwrap() else {
+        panic!()
+    };
+    core.complete_recent_grades(&fetch, ok(GRADES)).unwrap();
+
+    let mut restarted = Core::new("test", Box::new(store.clone()), CacheFormat::Stamps);
+    restarted.restore_session().unwrap();
+    assert_eq!(restarted.cached_recent_grades().unwrap()[0].mark_val, 5);
+    let RecentAction::Fetch(fetch) = restarted.recent_grades_start().unwrap() else {
+        panic!()
+    };
+    assert!(restarted
+        .complete_recent_grades(&fetch, Err(TransportError::Offline))
+        .is_none());
+    assert_eq!(
+        restarted.cached_recent_grades().unwrap()[0].subject,
+        "Algebra"
+    );
+
+    restarted.apply_switched_session(session("b")).unwrap();
+    assert!(restarted.cached_recent_grades().is_none());
+    assert!(!store.0.lock().unwrap().contains_key(FILE_RECENT_GRADES));
+}
+
+#[test]
+fn failed_web_feed_refresh_keeps_the_last_successful_scan() {
+    let (mut core, store) = setup();
+    let mut action = core.recent_diary_start();
+    let marked_day = r#"{"success":true,"data":[{"SUBJECT_NAME":"Algebra","MARKS":[{"VALUE":5,"SHORT_NAME":"5"}]}]}"#;
+    let mut days = 0;
+    while let RecentDiaryAction::Fetch(fetch) = action {
+        days += 1;
+        action = core.recent_diary_supply(&fetch, ok(marked_day));
+    }
+    let RecentDiaryAction::Done(grades) = action else {
+        panic!()
+    };
+    assert_eq!(days, 15);
+    assert_eq!(grades.len(), 15);
+
+    let cached = store.0.lock().unwrap()[FILE_RECENT_GRADES].clone();
+    let RecentDiaryAction::Fetch(fetch) = core.recent_diary_start() else {
+        panic!()
+    };
+    let new_day = marked_day.replace("Algebra", "Geometry");
+    let RecentDiaryAction::Fetch(next) = core.recent_diary_supply(&fetch, ok(&new_day)) else {
+        panic!()
+    };
+    let RecentDiaryAction::Done(grades) =
+        core.recent_diary_supply(&next, Err(TransportError::Offline))
+    else {
+        panic!()
+    };
+    assert_eq!(grades.len(), 15);
+    assert!(grades.iter().all(|grade| grade.subject == "Algebra"));
+    assert_eq!(store.0.lock().unwrap()[FILE_RECENT_GRADES], cached);
+}
+
+#[test]
+fn grades_show_refresh_errors_while_preserving_cached_models() {
+    let (mut core, store) = setup();
+    let fetch = fetch_marks(&mut core);
+    core.complete_marks(&fetch, ok(GRADES)).unwrap();
+    let FinalsAction::Fetch { fetch, .. } = core.load_finals(false).unwrap() else {
+        panic!()
+    };
+    core.complete_finals(&fetch, ok(FINALS)).unwrap();
+    core.save_session(&session("a")).unwrap();
+
+    let mut restarted = Core::new("test", Box::new(store), CacheFormat::Stamps);
+    restarted.restore_session().unwrap();
+    let MarksAction::FetchPeriods { gen, .. } = restarted.init_marks().unwrap() else {
+        panic!()
+    };
+    let MarksAction::FetchMarks { update, fetch } = restarted
+        .complete_periods(gen, Err(TransportError::Offline))
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(update.subjects.unwrap()[0].subject, "Algebra");
+    assert_eq!(update.error, Some(FetchError::Offline.message()));
+    let update = restarted
+        .complete_marks(&fetch, Err(TransportError::Timeout))
+        .unwrap();
+    assert_eq!(update.error, Some(FetchError::Timeout.message()));
+    assert_eq!(update.loading, Some(false));
+    assert!(update.subjects.is_none());
+
+    restarted.init_finals().unwrap();
+    let FinalsAction::Fetch { update, fetch } = restarted.load_finals(false).unwrap() else {
+        panic!()
+    };
+    assert_eq!(update.subjects.unwrap()[0].subject, "Algebra");
+    let update = restarted
+        .complete_finals(&fetch, Err(TransportError::Offline))
+        .unwrap();
+    assert_eq!(update.error, Some(FetchError::Offline.message()));
+    assert_eq!(update.loading, Some(false));
+    assert!(update.subjects.is_none());
 }
 
 #[test]

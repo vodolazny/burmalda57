@@ -5,8 +5,9 @@
 use crate::api::{ApiRequest, FetchError, HttpResult};
 use crate::cache::DayCache;
 use crate::crypto::{
-    CONTEXT_FINALS, CONTEXT_GRADES, CONTEXT_PERIODS, CONTEXT_SESSION, FILE_FINALS_CACHE,
-    FILE_GRADES_CACHE, FILE_GRADES_NOTIFY, FILE_MARKS_CACHE, FILE_PERIODS, FILE_SESSION,
+    CONTEXT_FINALS, CONTEXT_GRADES, CONTEXT_PERIODS, CONTEXT_RECENT_GRADES, CONTEXT_SESSION,
+    FILE_FINALS_CACHE, FILE_GRADES_CACHE, FILE_GRADES_NOTIFY, FILE_MARKS_CACHE, FILE_PERIODS,
+    FILE_RECENT_GRADES, FILE_SESSION,
 };
 use crate::diary::{self, DiaryLessonData};
 use crate::finals;
@@ -205,6 +206,7 @@ pub struct Core {
     // Оценки по периодам
     marks_gen: u64,
     periods: Vec<Period>,
+    periods_error: String,
     grades_cache: Vec<(String, String)>, // "from..to" -> raw
     grades_fetched: Vec<String>,
     grades_loaded: bool,
@@ -261,6 +263,7 @@ impl Core {
             diary_gen: 0,
             marks_gen: 0,
             periods: Vec::new(),
+            periods_error: String::new(),
             grades_cache: Vec::new(),
             grades_fetched: Vec::new(),
             grades_loaded: false,
@@ -422,6 +425,7 @@ impl Core {
         self.diary_gen = self.diary_gen.wrapping_add(1);
         self.marks_gen = self.marks_gen.wrapping_add(1);
         self.periods.clear();
+        self.periods_error.clear();
         self.grades_cache.clear();
         self.grades_fetched.clear();
         self.grades_loaded = false;
@@ -466,6 +470,7 @@ impl Core {
             FILE_GRADES_CACHE,
             FILE_PERIODS,
             FILE_FINALS_CACHE,
+            FILE_RECENT_GRADES,
             FILE_GRADES_NOTIFY,
         ] {
             self.store.delete(&self.storage_path, f);
@@ -818,6 +823,7 @@ impl Core {
         Some(MarksAction::FetchPeriods {
             update: MarksUpdate {
                 loading: Some(true),
+                error: Some(String::new()),
                 ..Default::default()
             },
             request: marks::periods_request(&session),
@@ -826,50 +832,34 @@ impl Core {
     }
 
     pub fn complete_periods(&mut self, gen: u64, result: HttpResult) -> Option<MarksAction> {
-        let latest = self.marks_gen == gen;
-        if !latest || self.session.is_none() {
+        if self.marks_gen != gen || self.session.is_none() {
             return None;
         }
-        let raw = match crate::api::post_raw(result).and_then(|raw| {
+        let periods = match crate::api::post_raw(result).and_then(|raw| {
             let periods = marks::parse_periods_checked(&raw)?;
             if periods.is_empty() {
                 return Err(FetchError::BadData);
             }
-            Ok(raw)
+            Ok((raw, periods))
         }) {
-            Ok(raw) => {
+            Ok((raw, periods)) => {
+                self.periods_error.clear();
                 self.persist_periods(&raw);
-                raw
+                periods
             }
-            Err(e) => match self.load_periods_disk() {
-                Some(cached) => {
-                    log::info!("Периоды из офлайн-кеша ({})", e.message());
-                    cached
-                }
-                None => {
-                    if !latest {
-                        return None;
-                    }
+            Err(e) => {
+                self.periods_error = e.message();
+                let Some(cached) = self.load_periods_disk() else {
                     return Some(MarksAction::Render(MarksUpdate {
                         loading: Some(false),
-                        error: Some(e.message()),
+                        error: Some(self.periods_error.clone()),
                         ..Default::default()
                     }));
-                }
-            },
-        };
-
-        let periods = marks::parse_periods(&raw);
-        if periods.is_empty() {
-            if !latest {
-                return None;
+                };
+                log::info!("Периоды из офлайн-кеша ({})", self.periods_error);
+                marks::parse_periods(&cached)
             }
-            return Some(MarksAction::Render(MarksUpdate {
-                loading: Some(false),
-                error: Some("Не удалось загрузить четверти.".into()),
-                ..Default::default()
-            }));
-        }
+        };
 
         let idx = marks::current_period_index(&periods);
         let names: Vec<String> = periods.iter().map(|p| p.name.clone()).collect();
@@ -881,9 +871,6 @@ impl Core {
             selected: Some(idx as i32),
             ..Default::default()
         };
-        if !latest {
-            return None;
-        }
         Some(self.load_marks_action(idx, base))
     }
 
@@ -931,7 +918,7 @@ impl Core {
                 return MarksAction::Render(MarksUpdate {
                     subjects: Some(marks::subject_views(marks::parse_marks(&raw))),
                     loading: Some(false),
-                    error: Some(String::new()),
+                    error: Some(self.periods_error.clone()),
                     ..base
                 });
             }
@@ -939,17 +926,14 @@ impl Core {
 
         let cached = self
             .cache_get(&range)
-            .filter(|raw| marks::parse_marks_checked(raw).is_ok());
-        let mut update = base;
-        if let Some(raw) = &cached {
-            update.subjects = Some(marks::subject_views(marks::parse_marks(raw)));
-            update.error = Some(String::new());
-        }
-        update.loading = Some(true);
-        if cached.is_none() {
-            update.subjects = Some(Vec::new());
-            update.error = Some(String::new());
-        }
+            .and_then(|raw| marks::parse_marks_checked(&raw).ok());
+        let had_cache = cached.is_some();
+        let update = MarksUpdate {
+            subjects: Some(marks::subject_views(cached.unwrap_or_default())),
+            loading: Some(true),
+            error: Some(self.periods_error.clone()),
+            ..base
+        };
         let cache_gen = self.next_cache_generation();
 
         MarksAction::FetchMarks {
@@ -958,7 +942,7 @@ impl Core {
                 request: marks::marks_request(&session, &from, &to),
                 range,
                 gen,
-                had_cache: cached.is_some(),
+                had_cache,
                 session_epoch: self.session_epoch,
                 cache_gen,
             },
@@ -998,27 +982,18 @@ impl Core {
                     Some(MarksUpdate {
                         subjects: Some(marks::subject_views(marks::parse_marks(&raw))),
                         loading: Some(false),
-                        error: Some(String::new()),
+                        error: Some(self.periods_error.clone()),
                         ..Default::default()
                     })
                 } else {
                     None
                 }
             }
-            Err(e) => {
-                if latest {
-                    let mut update = MarksUpdate {
-                        loading: Some(false),
-                        ..Default::default()
-                    };
-                    if !fetch.had_cache {
-                        update.error = Some(e.message());
-                    }
-                    Some(update)
-                } else {
-                    None
-                }
-            }
+            Err(e) => latest.then(|| MarksUpdate {
+                loading: Some(false),
+                error: Some(e.message()),
+                ..Default::default()
+            }),
         }
     }
 
@@ -1233,6 +1208,7 @@ impl Core {
         }
 
         update.loading = Some(true);
+        update.error = Some(String::new());
         self.finals_gen = self.finals_gen.wrapping_add(1);
         Some(FinalsAction::Fetch {
             update,
@@ -1282,11 +1258,7 @@ impl Core {
                 if latest {
                     Some(FinalsUpdate {
                         loading: Some(false),
-                        error: if fetch.had_cache {
-                            None
-                        } else {
-                            Some(e.message())
-                        },
+                        error: Some(e.message()),
                         ..Default::default()
                     })
                 } else {
@@ -1299,6 +1271,39 @@ impl Core {
     // ========================================================
     //  Лента недавних оценок
     // ========================================================
+    pub fn cached_recent_grades(&self) -> Option<Vec<RecentGradeView>> {
+        let session = self.session.as_ref()?;
+        if self.demo {
+            return None;
+        }
+        let raw = self.store.load(
+            &self.storage_path,
+            FILE_RECENT_GRADES,
+            CONTEXT_RECENT_GRADES,
+        )?;
+        let (owner, grades): (String, Vec<RecentGradeView>) = serde_json::from_str(&raw).ok()?;
+        (owner == session.user_guid).then_some(grades)
+    }
+
+    fn persist_recent_grades(&self, grades: &[RecentGradeView]) {
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let result = serde_json::to_string(&(&session.user_guid, grades))
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                self.store.save(
+                    &self.storage_path,
+                    FILE_RECENT_GRADES,
+                    CONTEXT_RECENT_GRADES,
+                    &raw,
+                )
+            });
+        if let Err(e) = result {
+            log::warn!("Не удалось сохранить ленту оценок: {e}");
+        }
+    }
+
     pub fn recent_grades_start(&mut self) -> Option<RecentAction> {
         if self.demo {
             return Some(RecentAction::Render(diary::demo_recent()));
@@ -1335,6 +1340,7 @@ impl Core {
             }
         };
         let recent = diary::build_recent(&marks::parse_marks(&raw));
+        self.persist_recent_grades(&recent);
         log::info!("Лента недавних оценок: собрано {}", recent.len());
         Some(recent)
     }
@@ -1405,7 +1411,7 @@ impl Core {
             }
             Err(e) => {
                 log::info!("Лента: обход остановлен: {}", e.message());
-                return self.finish_recent_diary();
+                return self.finish_recent_diary(false);
             }
         }
         self.recent_diary_next()
@@ -1416,7 +1422,7 @@ impl Core {
             return RecentDiaryAction::Ignored;
         };
         if job.offset >= RECENT_DIARY_MAX_BACK || job.grades.len() >= RECENT_DIARY_WANT {
-            return self.finish_recent_diary();
+            return self.finish_recent_diary(true);
         }
 
         let (gen, offset) = (job.gen, job.offset);
@@ -1437,7 +1443,7 @@ impl Core {
         })
     }
 
-    fn finish_recent_diary(&mut self) -> RecentDiaryAction {
+    fn finish_recent_diary(&mut self, complete: bool) -> RecentDiaryAction {
         let Some(job) = self.recent_diary_job.take() else {
             return RecentDiaryAction::Ignored;
         };
@@ -1445,6 +1451,14 @@ impl Core {
             .persist(self.store.as_ref(), &self.storage_path, self.cache_format);
         let mut grades = job.grades;
         grades.truncate(diary::RECENT_MAX_ITEMS);
+        if !complete {
+            if let Some(cached) = self.cached_recent_grades() {
+                return RecentDiaryAction::Done(cached);
+            }
+        }
+        if complete || !grades.is_empty() {
+            self.persist_recent_grades(&grades);
+        }
         RecentDiaryAction::Done(grades)
     }
 

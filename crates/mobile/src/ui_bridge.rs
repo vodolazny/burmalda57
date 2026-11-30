@@ -296,10 +296,10 @@ pub(crate) fn apply_finals(update: FinalsUpdate) {
             ui.set_grade_finals(finals_model(subjects));
         }
         if let Some(on) = loading {
-            ui.set_grades_loading(on);
+            ui.set_finals_loading(on);
         }
         if let Some(e) = error {
-            ui.set_grades_error(e.into());
+            ui.set_finals_error(e.into());
         }
     });
 }
@@ -416,10 +416,12 @@ fn clear_learning_views(ui: &AppWindow) {
     ui.set_grade_selected(0);
     ui.set_loading(false);
     ui.set_grades_loading(false);
+    ui.set_finals_loading(false);
     ui.set_logging_in(false);
     ui.set_net_error("".into());
     ui.set_net_stale("".into());
     ui.set_grades_error("".into());
+    ui.set_finals_error("".into());
     ui.set_login_error("".into());
     ui.set_child_select_open(false);
     ui.set_child_select_is_login(false);

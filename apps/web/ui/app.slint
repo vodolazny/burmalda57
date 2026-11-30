@@ -1,6 +1,6 @@
 // Reuse the Android UI on narrow/touch screens; browser transport stays in Rust.
 import { DiaryView as MobileDiary } from "../../../crates/ui/ui/views/diary.slint";
-import { GradesView as MobileGrades } from "../../../crates/ui/ui/views/grades.slint";
+import { GradeErrorBanner, GradesView as MobileGrades } from "../../../crates/ui/ui/views/grades.slint";
 import { ProfileView as MobileProfile } from "../../../crates/ui/ui/views/profile.slint";
 import { LoginScreen as MobileLogin } from "../../../crates/ui/ui/views/login.slint";
 import { NavItem as MobileNavItem } from "../../../crates/ui/ui/components/navigation.slint";
@@ -2956,6 +2956,8 @@ component GradesView inherits Rectangle {
     in property <int> mode;          // 0 — текущая, 1 — годовая
     in property <bool> loading;
     in property <string> error;
+    in property <bool> finals-loading;
+    in property <string> finals-error;
     callback select(int);
     callback select-mode(int);
     background: Theme.background;
@@ -2964,6 +2966,7 @@ component GradesView inherits Rectangle {
     // через select-mode() для ленивой загрузки годовых. Инициализируется из
     // входного mode; после первого тапа управление берёт UI.
     property <int> active-mode: root.mode;
+    property <string> active-error: root.active-mode == 0 ? root.error : root.finals-error;
     changed mode => { root.active-mode = root.mode; }
 
     // --- Выбранный предмет (List-Detail) ---
@@ -3061,6 +3064,10 @@ component GradesView inherits Rectangle {
                     }
                 }
             }
+        }
+
+        if root.active-error != "" : GradeErrorBanner {
+            message: root.active-error;
         }
 
         // ================= ТЕКУЩАЯ (List-Detail) =================
@@ -3303,7 +3310,7 @@ component GradesView inherits Rectangle {
                     }
 
                     // Пустое состояние правой панели
-                    if !root.has-sel : VerticalLayout {
+                    if !root.has-sel && root.subjects.length > 0 : VerticalLayout {
                         alignment: center;
                         spacing: 10px;
                         Text {
@@ -3324,13 +3331,13 @@ component GradesView inherits Rectangle {
                 }
             }
 
-            // Загрузка / ошибка / пусто — поверх всей области
+            // Загрузка и пустое состояние поверх области оценок
             if root.loading && root.subjects.length == 0 : Md3LoadingIndicator {
                 width: 46px; height: 46px;
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
             }
-            if !root.loading && root.subjects.length == 0 : VerticalLayout {
+            if !root.loading && root.error == "" && root.subjects.length == 0 : VerticalLayout {
                 alignment: center;
                 spacing: 12px;
                 HorizontalLayout {
@@ -3338,14 +3345,12 @@ component GradesView inherits Rectangle {
                     Path {
                         width: 52px; height: 52px;
                         viewbox-width: 24; viewbox-height: 24;
-                        commands: root.error != ""
-                            ? "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"
-                            : "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-5h2v5zm4 0h-2v-8h2v8zm4 0h-2v-3h2v3z";
-                        fill: root.error != "" ? Theme.error : Theme.on-surface-variant.transparentize(0.3);
+                        commands: "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-5h2v5zm4 0h-2v-8h2v8zm4 0h-2v-3h2v3z";
+                        fill: Theme.on-surface-variant.transparentize(0.3);
                     }
                 }
                 Text {
-                    text: root.error != "" ? root.error : "За эту четверть оценок нет";
+                    text: "За эту четверть оценок нет";
                     font-size: 14px; font-weight: 500;
                     color: Theme.on-surface-variant;
                     horizontal-alignment: center; wrap: word-wrap;
@@ -3495,12 +3500,12 @@ component GradesView inherits Rectangle {
                     }
                 }
             }
-            if root.loading && root.finals.length == 0 : Md3LoadingIndicator {
+            if root.finals-loading && root.finals.length == 0 : Md3LoadingIndicator {
                 width: 46px; height: 46px;
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
             }
-            if !root.loading && root.finals.length == 0 : VerticalLayout {
+            if !root.finals-loading && root.finals-error == "" && root.finals.length == 0 : VerticalLayout {
                 alignment: center;
                 spacing: 12px;
                 HorizontalLayout {
@@ -3508,14 +3513,12 @@ component GradesView inherits Rectangle {
                     Path {
                         width: 52px; height: 52px;
                         viewbox-width: 24; viewbox-height: 24;
-                        commands: root.error != ""
-                            ? "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"
-                            : "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-5h2v5zm4 0h-2v-8h2v8zm4 0h-2v-3h2v3z";
-                        fill: root.error != "" ? Theme.error : Theme.on-surface-variant.transparentize(0.3);
+                        commands: "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-5h2v5zm4 0h-2v-8h2v8zm4 0h-2v-3h2v3z";
+                        fill: Theme.on-surface-variant.transparentize(0.3);
                     }
                 }
                 Text {
-                    text: root.error != "" ? root.error : "Итоговых оценок пока нет";
+                    text: "Итоговых оценок пока нет";
                     font-size: 14px; font-weight: 500;
                     color: Theme.on-surface-variant;
                     horizontal-alignment: center; wrap: word-wrap;
@@ -4092,6 +4095,8 @@ export component AppWindow inherits Window {
     in property <int> grade-mode;
     in property <bool> grades-loading;
     in property <string> grades-error;
+    in property <bool> finals-loading;
+    in property <string> finals-error;
     // График успеваемости за год
     in property <[ChartPoint]> chart-points;
     in property <[ChartDivider]> chart-dividers;
@@ -4469,6 +4474,8 @@ export component AppWindow inherits Window {
                 mode: root.grade-mode;
                 loading: root.grades-loading;
                 error: root.grades-error;
+                finals-loading: root.finals-loading;
+                finals-error: root.finals-error;
                 chart-points: root.chart-points;
                 chart-dividers: root.chart-dividers;
                 chart-line-path: root.chart-line-path;
@@ -4533,6 +4540,7 @@ export component AppWindow inherits Window {
                 width: 100%; height: 100%;
                 periods: root.grade-periods; selected: root.grade-selected; subjects: root.mobile-grade-subjects;
                 finals: root.grade-finals; mode: root.grade-mode; loading: root.grades-loading; error: root.grades-error;
+                finals-loading: root.finals-loading; finals-error: root.finals-error;
                 chart-points: root.chart-points; chart-dividers: root.chart-dividers; chart-line-path: root.chart-line-path;
                 chart-has-data: root.chart-has-data; chart-loading: root.chart-loading;
                 select(i) => { root.grade-select(i); } select-mode(i) => { root.grade-mode-select(i); }

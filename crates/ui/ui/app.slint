@@ -60,6 +60,8 @@ export component AppWindow inherits Window {
     in property <int> grade-mode;
     in property <bool> grades-loading;
     in property <string> grades-error;
+    in property <bool> finals-loading;
+    in property <string> finals-error;
     // График успеваемости за год
     in property <[ChartPoint]> chart-points;
     in property <[ChartDivider]> chart-dividers;
@@ -247,6 +249,8 @@ export component AppWindow inherits Window {
                 mode: root.grade-mode;
                 loading: root.grades-loading;
                 error: root.grades-error;
+                finals-loading: root.finals-loading;
+                finals-error: root.finals-error;
                 chart-points: root.chart-points;
                 chart-dividers: root.chart-dividers;
                 chart-line-path: root.chart-line-path;
