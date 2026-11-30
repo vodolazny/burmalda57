@@ -1,10 +1,11 @@
 // Reuse the Android UI on narrow/touch screens; browser transport stays in Rust.
 import { DiaryView as MobileDiary } from "../../../crates/ui/ui/views/diary.slint";
-import { GradeErrorBanner, GradesView as MobileGrades } from "../../../crates/ui/ui/views/grades.slint";
+import { GradesView as MobileGrades } from "../../../crates/ui/ui/views/grades.slint";
 import { ProfileView as MobileProfile } from "../../../crates/ui/ui/views/profile.slint";
 import { LoginScreen as MobileLogin } from "../../../crates/ui/ui/views/login.slint";
 import { NavItem as MobileNavItem } from "../../../crates/ui/ui/components/navigation.slint";
 import { AccentPicker } from "../../../crates/ui/ui/components/appearance.slint";
+import { NetworkErrorBanner } from "../../../crates/ui/ui/components/network_error.slint";
 import { SubjectsOverlay } from "../../../crates/ui/ui/views/subjects_overlay.slint";
 import { Theme as MobileTheme } from "../../../crates/ui/ui/theme.slint";
 // Shared views and their callers must use the same Slint struct definitions.
@@ -1577,6 +1578,7 @@ component DiaryView inherits Rectangle {
     in property <string> current-date;
     in property <[Lesson]> lessons;
     in property <string> net-error;
+    in property <string> net-stale;
     in property <bool> loading;
     callback prev-day();
     callback next-day();
@@ -1715,35 +1717,11 @@ component DiaryView inherits Rectangle {
             }
         }
 
-        // --- Баннер ошибки сети (оффлайн / VPN) ---
-        if root.net-error != "" : Rectangle {
-            height: 56px;
-            background: Theme.error-container;
-
-            HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 16px;
-                spacing: 10px;
-
-                VerticalLayout {
-                    alignment: center;
-                    Path {
-                        width: 20px; height: 20px;
-                        viewbox-width: 24; viewbox-height: 24;
-                        commands: "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z";
-                        fill: Theme.on-error-container;
-                    }
-                }
-                Text {
-                    horizontal-stretch: 1;
-                    text: root.net-error;
-                    font-size: 13px;
-                    font-weight: 500;
-                    color: Theme.on-error-container;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                }
-            }
+        if root.net-error != "" : NetworkErrorBanner {
+            message: root.net-error;
+            stale: root.net-stale;
+            loading: root.loading;
+            refresh => { root.refresh(); }
         }
 
         // --- Лента недавних оценок (статичная, только если есть оценки) ---
@@ -2962,6 +2940,7 @@ component GradesView inherits Rectangle {
     in property <string> finals-stale;
     callback select(int);
     callback select-mode(int);
+    callback refresh(int);
     background: Theme.background;
 
     // Локальный режим: переключается мгновенно по тапу, а Rust уведомляется
@@ -3095,11 +3074,6 @@ component GradesView inherits Rectangle {
                 }
             }
 
-            if root.error != "" : GradeErrorBanner {
-                message: root.error;
-                stale: root.stale;
-            }
-
             // Список предметов (слева) + панель аналитики (справа)
             Rectangle {
                 vertical-stretch: 1;
@@ -3123,6 +3097,12 @@ component GradesView inherits Rectangle {
                             padding-bottom: 16px;
                             spacing: 8px;
                             alignment: start;
+                            if root.error != "" : NetworkErrorBanner {
+                                message: root.error;
+                                stale: root.stale;
+                                loading: root.loading;
+                                refresh => { root.refresh(0); }
+                            }
                             for s[i] in root.subjects : SubjectRow {
                                 subject: s.subject;
                                 average: s.average;
@@ -3362,76 +3342,77 @@ component GradesView inherits Rectangle {
         }
 
         // ================= ГОДОВАЯ (компактная таблица M3 Data Table) =================
-        if root.active-mode == 1 && root.finals-error != "" : GradeErrorBanner {
-            message: root.finals-error;
-            stale: root.finals-stale;
-        }
         if root.active-mode == 1 : Rectangle {
             vertical-stretch: 1;
             clip: true;
 
-            // Центрированная таблица по канонам M3: Предмет | 1 чт | 2 чт | 3 чт | 4 чт | Итог
-            if root.finals.length > 0 : VerticalLayout {
-                alignment: start;
-                padding-top: 16px;
-                padding-bottom: 20px;
-                padding-left: 20px;
-                padding-right: 20px;
+            Flickable {
+                width: 100%; height: 100%;
+                content-width: self.width;
+                content-height: finals-content.preferred-height;
 
-                Rectangle {
-                    width: min(parent.width - 40px, 860px);
-                    max-height: parent.height - 40px;
-                    border-radius: Theme.radius-m;
-                    background: Theme.surface-container;
-                    border-width: 1px;
-                    border-color: Theme.outline-variant;
-                    drop-shadow-blur: 16px;
-                    drop-shadow-color: Theme.shadow;
-                    drop-shadow-offset-y: 3px;
-                    clip: true;
+                finals-content := VerticalLayout {
+                    width: parent.width;
+                    alignment: start;
+                    padding: 20px;
+                    padding-top: 16px;
+                    spacing: 8px;
 
-                    VerticalLayout {
-                        spacing: 0px;
+                    if root.finals-error != "" : NetworkErrorBanner {
+                        width: min(parent.width - 40px, 360px);
+                        message: root.finals-error;
+                        stale: root.finals-stale;
+                        loading: root.finals-loading;
+                        refresh => { root.refresh(1); }
+                    }
 
-                        // Шапка таблицы (M3 Data Table Header)
-                        Rectangle {
-                            height: 48px;
-                            background: Theme.surface-container-high;
+                    if root.finals.length > 0 : Rectangle {
+                        width: min(parent.width - 40px, 860px);
+                        border-radius: Theme.radius-m;
+                        background: Theme.surface-container;
+                        border-width: 1px;
+                        border-color: Theme.outline-variant;
+                        drop-shadow-blur: 16px;
+                        drop-shadow-color: Theme.shadow;
+                        drop-shadow-offset-y: 3px;
+                        clip: true;
 
-                            HorizontalLayout {
-                                padding-left: 20px;
-                                padding-right: 16px;
-                                spacing: 8px;
+                        VerticalLayout {
+                            spacing: 0px;
 
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: "Предмет";
-                                    font-size: 13px;
-                                    font-weight: 700;
-                                    color: Theme.on-surface-variant;
-                                    vertical-alignment: center;
-                                }
-                                for m[j] in root.finals[0].marks : Text {
-                                    width: j == root.finals[0].marks.length - 1 ? 72px : 64px;
-                                    text: root.format-col(m.label);
-                                    font-size: 13px;
-                                    font-weight: j == root.finals[0].marks.length - 1 ? 800 : 700;
-                                    color: j == root.finals[0].marks.length - 1 ? Theme.primary : Theme.on-surface-variant;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
+                            // Шапка таблицы (M3 Data Table Header)
+                            Rectangle {
+                                height: 48px;
+                                background: Theme.surface-container-high;
+
+                                HorizontalLayout {
+                                    padding-left: 20px;
+                                    padding-right: 16px;
+                                    spacing: 8px;
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: "Предмет";
+                                        font-size: 13px;
+                                        font-weight: 700;
+                                        color: Theme.on-surface-variant;
+                                        vertical-alignment: center;
+                                    }
+                                    for m[j] in root.finals[0].marks : Text {
+                                        width: j == root.finals[0].marks.length - 1 ? 72px : 64px;
+                                        text: root.format-col(m.label);
+                                        font-size: 13px;
+                                        font-weight: j == root.finals[0].marks.length - 1 ? 800 : 700;
+                                        color: j == root.finals[0].marks.length - 1 ? Theme.primary : Theme.on-surface-variant;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
                                 }
                             }
-                        }
 
-                        Rectangle { height: 1px; background: Theme.outline-variant; }
+                            Rectangle { height: 1px; background: Theme.outline-variant; }
 
-                        // Тело таблицы со скроллом
-                        Flickable {
-                            vertical-stretch: 1;
-                            content-width: self.width;
-                            content-height: table-body.preferred-height;
-
-                            table-body := VerticalLayout {
+                            VerticalLayout {
                                 alignment: start;
                                 spacing: 0px;
 
@@ -4130,6 +4111,7 @@ export component AppWindow inherits Window {
     callback refresh-day();
     callback grade-select(int);
     callback grade-mode-select(int);
+    callback grade-refresh(int);
     callback grade-open-chart(string);
     callback pick-date(int, int, int);   // год, месяц, день
     callback add-event(string, string, string);
@@ -4457,6 +4439,7 @@ export component AppWindow inherits Window {
                 recent-grades: root.recent-grades;
                 lessons: root.lessons;
                 net-error: root.net-error;
+                net-stale: root.net-stale;
                 loading: root.loading;
                 width: 100%; height: 100%;
                 current-date: root.current-date;
@@ -4493,6 +4476,7 @@ export component AppWindow inherits Window {
                 chart-loading: root.chart-loading;
                 select(i) => { root.grade-select(i); }
                 select-mode(i) => { root.grade-mode-select(i); }
+                refresh(i) => { root.grade-refresh(i); }
                 open-chart(s) => { root.grade-open-chart(s); }
             }
             if root.tab == 2 : ProfileView {
@@ -4555,6 +4539,7 @@ export component AppWindow inherits Window {
                 chart-points: root.chart-points; chart-dividers: root.chart-dividers; chart-line-path: root.chart-line-path;
                 chart-has-data: root.chart-has-data; chart-loading: root.chart-loading;
                 select(i) => { root.grade-select(i); } select-mode(i) => { root.grade-mode-select(i); }
+                refresh(i) => { root.grade-refresh(i); }
                 open-chart(s) => { root.grade-open-chart(s); }
             }
             if root.tab == 2 : MobileProfile {

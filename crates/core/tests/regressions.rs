@@ -382,6 +382,53 @@ fn switching_children_drops_finals_without_reusing_the_other_childs_cache() {
 }
 
 #[test]
+fn retry_fetches_the_visible_quarter_even_when_it_was_already_loaded() {
+    let (mut core, _) = setup();
+    let periods = r#"{"success":true,"data":[
+        {"NAME":"1","BEGIN_DATE":"01.09.2026","DATE_TO":"31.10.2026"},
+        {"NAME":"2","BEGIN_DATE":"01.11.2026","DATE_TO":"31.12.2026"}
+    ]}"#;
+    let MarksAction::FetchPeriods { gen, .. } = core.init_marks().unwrap() else {
+        panic!()
+    };
+    core.complete_periods(gen, ok(periods)).unwrap();
+    let selected = 1 - marks::current_period_index(core.periods()) as i32;
+    let MarksAction::FetchMarks { fetch, .. } = core.select_period(selected).unwrap() else {
+        panic!()
+    };
+    core.complete_marks(&fetch, ok(GRADES)).unwrap();
+
+    let MarksAction::FetchMarks {
+        update,
+        fetch: retry,
+    } = core.retry_marks().unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(retry.range, fetch.range);
+    assert_eq!(update.subjects.unwrap()[0].subject, "Algebra");
+    core.complete_marks(&retry, ok(GRADES)).unwrap();
+
+    let MarksAction::FetchPeriods { gen, .. } = core.init_marks().unwrap() else {
+        panic!()
+    };
+    core.complete_periods(gen, Err(TransportError::Offline))
+        .unwrap();
+    let MarksAction::FetchPeriods { gen, .. } = core.retry_marks().unwrap() else {
+        panic!()
+    };
+    let MarksAction::FetchMarks {
+        update,
+        fetch: retry,
+    } = core.complete_periods(gen, ok(periods)).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(update.selected, Some(selected));
+    assert_eq!(retry.range, fetch.range);
+}
+
+#[test]
 fn rejected_or_malformed_responses_do_not_replace_valid_data() {
     let (mut core, store) = setup();
     let day = fetch_day(&mut core);

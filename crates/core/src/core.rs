@@ -872,6 +872,7 @@ impl Core {
         if self.marks_gen != gen || self.session.is_none() {
             return None;
         }
+        let retry = !self.periods_error.is_empty();
         let periods = match crate::api::post_raw(result).and_then(|raw| {
             let periods = marks::parse_periods_checked(&raw)?;
             if periods.is_empty() {
@@ -898,7 +899,15 @@ impl Core {
             }
         };
 
-        let idx = marks::current_period_index(&periods);
+        let idx = self
+            .periods
+            .get(self.selected_period)
+            .and_then(|selected| {
+                periods
+                    .iter()
+                    .position(|period| period.from == selected.from && period.to == selected.to)
+            })
+            .unwrap_or_else(|| marks::current_period_index(&periods));
         let names: Vec<String> = periods.iter().map(|p| p.name.clone()).collect();
         self.periods = periods;
         self.selected_period = idx;
@@ -908,7 +917,7 @@ impl Core {
             selected: Some(idx as i32),
             ..Default::default()
         };
-        Some(self.load_marks_action(idx, base))
+        Some(self.load_marks_action(idx, base, retry))
     }
 
     pub fn select_period(&mut self, idx: i32) -> Option<MarksAction> {
@@ -933,10 +942,21 @@ impl Core {
             }));
         }
         self.session.as_ref()?;
-        Some(self.load_marks_action(idx, base))
+        Some(self.load_marks_action(idx, base, false))
     }
 
-    fn load_marks_action(&mut self, idx: usize, base: MarksUpdate) -> MarksAction {
+    pub fn retry_marks(&mut self) -> Option<MarksAction> {
+        if self.demo
+            || !self.periods_error.is_empty()
+            || self.periods.get(self.selected_period).is_none()
+        {
+            return self.init_marks();
+        }
+        self.session.as_ref()?;
+        Some(self.load_marks_action(self.selected_period, MarksUpdate::default(), true))
+    }
+
+    fn load_marks_action(&mut self, idx: usize, base: MarksUpdate, force: bool) -> MarksAction {
         let Some(session) = self.session.clone() else {
             return MarksAction::Render(base);
         };
@@ -953,7 +973,7 @@ impl Core {
         let cached = self.cache_get(&range);
         let had_cache = cached.is_some();
         let cached_at = cached.and_then(CachedGrades::fetched_at);
-        let fetched = had_cache && self.is_fetched(&range);
+        let fetched = !force && had_cache && self.is_fetched(&range);
         let update = MarksUpdate {
             subjects: Some(marks::subject_views(
                 cached.map_or_else(Vec::new, |entry| marks::parse_marks(entry.raw())),

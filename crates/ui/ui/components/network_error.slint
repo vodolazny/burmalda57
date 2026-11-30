@@ -1,0 +1,76 @@
+import { Theme } from "../theme.slint";
+
+export component NetworkErrorBanner inherits Rectangle {
+    in property <string> message;
+    in property <string> stale;
+    in property <bool> loading;
+    callback refresh();
+    // Компактная плашка: без подстроки совсем низкая
+    min-height: 42px;
+    background: Theme.error-container;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 8px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+
+        VerticalLayout {
+            alignment: center;
+            Path {
+                width: 17px; height: 17px;
+                viewbox-width: 24; viewbox-height: 24;
+                commands: "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z";
+                fill: Theme.on-error-container;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                letter-spacing: Theme.tracking;
+                text: root.message;
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.on-error-container;
+                wrap: word-wrap;
+            }
+            // Показываем, насколько устарели данные на экране
+            if root.stale != "" : Text {
+                letter-spacing: Theme.tracking;
+                text: root.stale;
+                font-size: 11px;
+                color: Theme.on-error-container.transparentize(0.25);
+                overflow: elide;
+                wrap: no-wrap;
+            }
+        }
+        // Кнопка повторной загрузки (outlined на error-container)
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 30px;
+                width: rf.preferred-width + 22px;
+                border-radius: 15px;
+                border-width: 1px;
+                border-color: Theme.on-error-container.transparentize(0.5);
+                background: rf-ta.pressed
+                    ? Theme.on-error-container.transparentize(0.82)
+                    : transparent;
+                rf := Text {
+                    letter-spacing: Theme.tracking;
+                    text: "Обновить";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.on-error-container;
+                }
+                rf-ta := TouchArea {
+                    enabled: !root.loading;
+                    clicked => { root.refresh(); }
+                }
+            }
+        }
+    }
+}

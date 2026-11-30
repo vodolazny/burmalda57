@@ -1,54 +1,11 @@
 import { Theme } from "../theme.slint";
 import { GradeMark, SubjectGrades, SubjectFinals, ChartPoint, ChartDivider } from "../types.slint";
+import { NetworkErrorBanner } from "../components/network_error.slint";
 import { Md3LoadingIndicator } from "../components/loading.slint";
 import { FilterChip, SegmentedButtons, MaterialButton } from "../components/buttons.slint";
 import { SubjectCard, SubjectFinalsCard } from "../components/cards.slint";
 import { ChartSheet } from "chart_sheet.slint";
 import { SimulatorSheet } from "simulator_sheet.slint";
-
-export component GradeErrorBanner inherits Rectangle {
-    in property <string> message;
-    in property <string> stale;
-    min-height: 48px;
-    background: Theme.error-container;
-
-    HorizontalLayout {
-        padding: 12px;
-        padding-left: 16px;
-        padding-right: 16px;
-        spacing: 10px;
-
-        VerticalLayout {
-            alignment: center;
-            Path {
-                width: 20px; height: 20px;
-                viewbox-width: 24; viewbox-height: 24;
-                commands: "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z";
-                fill: Theme.on-error-container;
-            }
-        }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
-            Text {
-                text: root.message;
-                letter-spacing: Theme.tracking;
-                font-size: 13px;
-                font-weight: 500;
-                color: Theme.on-error-container;
-                wrap: word-wrap;
-            }
-            if root.stale != "" : Text {
-                text: root.stale;
-                letter-spacing: Theme.tracking;
-                font-size: 11px;
-                color: Theme.on-error-container.transparentize(0.25);
-                wrap: word-wrap;
-            }
-        }
-    }
-}
 
 export component GradesView inherits Rectangle {
     in property <[string]> periods;
@@ -64,6 +21,7 @@ export component GradesView inherits Rectangle {
     in property <string> finals-stale;
     callback select(int);
     callback select-mode(int);
+    callback refresh(int);
     background: Theme.background;
 
     // Локальный режим: переключается мгновенно по тапу, а Rust уведомляется
@@ -139,41 +97,48 @@ export component GradesView inherits Rectangle {
                 }
             }
 
-            if root.error != "" : GradeErrorBanner {
-                message: root.error;
-                stale: root.stale;
-            }
-
             // Список предметов
             Rectangle {
                 vertical-stretch: 1;
+                clip: true;
                 Flickable {
                     width: 100%;
                     height: 100%;
                     content-width: self.width;
                     content-height: col.preferred-height;
                     col := VerticalLayout {
-                        padding: 12px;
                         padding-top: 4px;
                         spacing: 12px;
                         alignment: start;
-                        for s in root.subjects : SubjectCard {
-                            subject: s.subject;
-                            average: s.average;
-                            average-val: s.average-val;
-                            marks: s.marks;
-                            simulate => {
-                                root.sim-subject = s.subject;
-                                root.sim-avg = s.average-val;
-                                root.sim-count = s.marks.length;
-                                root.sim-avg-str = s.average;
-                                root.sim-marks = s.marks;
-                                root.sim-open = true;
-                            }
-                            show-chart => {
-                                root.chart-subject = s.subject;
-                                root.chart-open = true;
-                                root.open-chart(s.subject);
+                        if root.error != "" : NetworkErrorBanner {
+                            message: root.error;
+                            stale: root.stale;
+                            loading: root.loading;
+                            refresh => { root.refresh(0); }
+                        }
+                        VerticalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-bottom: 12px;
+                            spacing: 12px;
+                            for s in root.subjects : SubjectCard {
+                                subject: s.subject;
+                                average: s.average;
+                                average-val: s.average-val;
+                                marks: s.marks;
+                                simulate => {
+                                    root.sim-subject = s.subject;
+                                    root.sim-avg = s.average-val;
+                                    root.sim-count = s.marks.length;
+                                    root.sim-avg-str = s.average;
+                                    root.sim-marks = s.marks;
+                                    root.sim-open = true;
+                                }
+                                show-chart => {
+                                    root.chart-subject = s.subject;
+                                    root.chart-open = true;
+                                    root.open-chart(s.subject);
+                                }
                             }
                         }
                     }
@@ -207,25 +172,33 @@ export component GradesView inherits Rectangle {
         }
 
         // ================= ГОДОВАЯ =================
-        if root.active-mode == 1 && root.finals-error != "" : GradeErrorBanner {
-            message: root.finals-error;
-            stale: root.finals-stale;
-        }
         if root.active-mode == 1 : Rectangle {
             vertical-stretch: 1;
+            clip: true;
             Flickable {
                 width: 100%;
                 height: 100%;
                 content-width: self.width;
                 content-height: fcol.preferred-height;
                 fcol := VerticalLayout {
-                    padding: 12px;
                     padding-top: 4px;
                     spacing: 12px;
                     alignment: start;
-                    for s in root.finals : SubjectFinalsCard {
-                        subject: s.subject;
-                        marks: s.marks;
+                    if root.finals-error != "" : NetworkErrorBanner {
+                        message: root.finals-error;
+                        stale: root.finals-stale;
+                        loading: root.finals-loading;
+                        refresh => { root.refresh(1); }
+                    }
+                    VerticalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-bottom: 12px;
+                        spacing: 12px;
+                        for s in root.finals : SubjectFinalsCard {
+                            subject: s.subject;
+                            marks: s.marks;
+                        }
                     }
                 }
             }

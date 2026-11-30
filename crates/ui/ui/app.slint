@@ -89,6 +89,7 @@ export component AppWindow inherits Window {
     callback refresh-day();
     callback grade-select(int);
     callback grade-mode-select(int);
+    callback grade-refresh(int);
     callback grade-open-chart(string);
     callback pick-date(int, int, int);   // год, месяц, день
     callback add-event(string, string, string);
@@ -262,6 +263,7 @@ export component AppWindow inherits Window {
                 chart-loading: root.chart-loading;
                 select(i) => { root.grade-select(i); }
                 select-mode(i) => { root.grade-mode-select(i); }
+                refresh(i) => { root.grade-refresh(i); }
                 open-chart(s) => { root.grade-open-chart(s); }
             }
             if root.tab == 2 : ProfileView {
